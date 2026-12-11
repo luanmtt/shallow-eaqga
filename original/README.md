@@ -1,7 +1,9 @@
-# original/ — motor do QGA antigo (vendorizado, sem edição)
+# original/ — motor do QGA antigo (vendorizado, com ajustes locais)
 
-Cópia **byte-idêntica** dos arquivos do repositório `~/projects/qga` (commit
-`d8dbc36`), feita em 2026-11-01, para servir de segundo baseline.
+Cópia dos arquivos do repositório `~/projects/qga` (commit `d8dbc36`), feita em
+2026-11-01, para servir de segundo baseline. **Não é byte-idêntica**: os dois
+ajustes locais abaixo são necessários para o experimento e devem ser reaplicados
+se o vendor for atualizado.
 
 | arquivo | origem |
 |---|---|
@@ -11,8 +13,17 @@ Cópia **byte-idêntica** dos arquivos do repositório `~/projects/qga` (commit
 | `src/metrics.py` | `quantum/src/metrics.py` |
 | `utils/*` | `utils/*` |
 
-Nada aqui é editado. Se precisar mudar comportamento, mude o adapter
-(`eaqga/original_adapter.py`) ou copie de novo.
+## Ajustes locais
+
+1. **`src/Individuo.py`:** preâmbulo de `sys.path` para resolver `config` e
+   `utils` sem instalar o repositório antigo.
+2. **`src/Individuo.py` + `src/config.py`:** `door_type=4` (`hilbert_no_3q`),
+   usado pela ablação `--original-door-type 4` — Hilbert 1Q + CNOT/SWAP, sem
+   portas de 3 qubits.
+
+Fora esses dois pontos, não edite estes arquivos. Se precisar mudar
+comportamento, prefira o adapter (`eaqga/original_adapter.py`). Se re-vendorizar,
+reaplique os ajustes e rode `tests/check_integrity.py`.
 
 ## O que ficou de fora
 

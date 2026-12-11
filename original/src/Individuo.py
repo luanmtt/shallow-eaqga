@@ -95,6 +95,12 @@ class Individuo:
             self.PORTAS2Q = []
             self.PORTAS3Q = []
 
+        elif(self.door_type == 4):  # Ablação nossa: Hilbert 1Q + 2Q, sem 3Q
+
+            self.PORTAS1Q = ['X','I','Y', 'Z', 'S','Sd', 'H','T','Td']
+            self.PORTAS2Q = ['CNOT','SWAP']
+            self.PORTAS3Q = []
+
         else:
             raise ValueError(f"Invalid set of doors indicator: {self.door_type}")
             

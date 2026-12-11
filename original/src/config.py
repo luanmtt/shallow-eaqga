@@ -14,6 +14,7 @@ DOOR_TYPES = {
     "clifford":          1,   # + H, Y, Z, S, S† (sem T, sem 3Q)
     "quantum":           2,   # Hilbert/geral: + T, T† (𝒢_qu do paper)
     "no_entanglement":   3,   # portas quânticas 1Q apenas (superposição sem emaranhamento)
+    "hilbert_no_3q":     4,   # ablação nossa: 1Q do Hilbert + CNOT/SWAP, sem 3Q
 }
 
 # valor → nome de exibição (para logs/relatórios)
@@ -23,6 +24,7 @@ DOOR_TYPE_NAMES = {
      1: "Clifford Gates",
      2: "Hilbert Gates",
      3: "Quantum (no entanglement)",
+     4: "Hilbert (no 3Q)",
 }
 
 
