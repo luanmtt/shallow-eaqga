@@ -1,9 +1,13 @@
 # 02 — Plano de adaptação: nosso indivíduo dentro do EAQGA
 
-Objetivo: usar a **heurística de entrelaçamento do EAQGA** (crossover consciente
-de correlação) sobre o **nosso indivíduo** (genoma de portas, 8 qubits por
-variável contínua), preservando a possibilidade de comparar com o baseline
-original.
+> **Status:** documento histórico. O desenho `S = 8n` / 8 qubits por variável
+> contínua foi substituído por `S = n` (1 qubit por ativo). Ver `leftovers.md`
+> §10. As opções B/C e o mapeamento `S = 8n` ficam como alternativas
+> descartadas, não como arquitetura vigente.
+
+Objetivo original: usar a **heurística de entrelaçamento do EAQGA** (crossover
+consciente de correlação) sobre o **nosso indivíduo** (genoma de portas), com
+comparação contra o baseline original.
 
 > **Atualização (arquitetura fechada):** as decisões mais recentes estão em
 > [`leftovers.md`](leftovers.md), §10. Em resumo: `S = n`, portfólio QUBO,

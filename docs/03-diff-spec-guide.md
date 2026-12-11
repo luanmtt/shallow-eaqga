@@ -1,8 +1,12 @@
 # 03 — Diff: guia do Gemini × nossos docs
 
+> **Status:** registro histórico. O guia do Gemini não está versionado neste
+> repo; as decisões vigentes estão em `leftovers.md` e `PLANO.md`.
+
 Este documento registra o que o guia do Gemini (rundown de implementação, não
-versionado neste repo) traz de novo, o que ele erra e o que mantivemos da nossa
-leitura. O guia original **não** foi alterado; ele fica como registro histórico.
+versionado neste repo) trouxe de novo, o que ele errou e o que mantivemos da
+nossa leitura. O guia original **não** foi alterado; ele fica como registro
+histórico.
 
 ---
 

@@ -1,7 +1,11 @@
-# 00 — Formulação atual do QGA do repositório
+# 00 — Formulação do QGA antigo
 
-Resumo do que existe hoje, com referências de arquivo/linha. Serve de contrato
-para a adaptação ao EAQGA: tudo que for reutilizado deve casar com esta
+> **Status:** documento histórico. Os caminhos `quantum/src/...` referem-se ao
+> repositório antigo (`~/projects/qga`); o snapshot usado hoje está em
+> `original/`. A arquitetura vigente é `S = n` (ver `leftovers.md` §10).
+
+Resumo do QGA antigo, com referências de arquivo/linha. Serve de contrato para
+entender o vendor `original/`: tudo que for reutilizado deve casar com esta
 formulação.
 
 ---

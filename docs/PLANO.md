@@ -1,18 +1,20 @@
 # PLANO — comparação original × crossover EA × bias
 
-> **Prazo:** hoje.
-> **Escopo mínimo para “acabar”:** E1, E2 e E3 rodados em `S=30`, `N=10`,
-> `T=20`, 10 subsets × 10 runs, com comparação pareada. E4 (transpilação) só
-> se sobrar tempo; senão fica documentado como próximo passo.
+> **Status:** executado em 16–25/11/2026. E1, E2 e E3 rodaram em `S=30`/`S=40`
+> (10 subsets × 10 runs, comparação pareada); os resultados estão em
+> `outputs/plannedComparisons/`. E4 (transpilação) foi para `thesis/`.
+> Este documento fica como registro do plano; a definição de pronto abaixo é
+> histórica, não um checklist a preencher.
 >
-> **Nomenclatura:** este plano usa E1/E2/E3/E4. O `Improvements.md` usa
-> E1–E6 para o híbrido; na consolidação, renomear os antigos para H1–H6.
+> **Nomenclatura:** E1/E2/E3/E4 são canônicos para original, crossover EA, bias
+> e transpilação. Os experimentos do híbrido em `docs/Improvements.md` foram
+> renomeados para **H1–H6**.
 
 ---
 
-## 0. Definição de pronto
+## 0. Definição de pronto (histórica)
 
-Para cada experimento:
+Para cada experimento (checklist do plano original):
 
 - [ ] código rodando e testado;
 - [ ] 10 subsets × 10 runs (100 runs por configuração);
@@ -177,7 +179,8 @@ def crossover_ea(parent1, parent2, *, shape=STAR, max_ports=6,
 - precisa devolver dois `Individuo` válidos do original;
 - não alterar a mutação;
 - registrar `forest_edges`, `forest_layers`, `gate_budget`, `1q/2q/3q`.
-- hook no `original_adapter` via flag `--original-crossover ea`.
+- hook no `original_adapter` via `--original-crossover-selection ea`;
+  topologia em `--original-forest-shape {star,path}`.
 
 ### 3.5 Rodada
 
@@ -185,7 +188,7 @@ def crossover_ea(parent1, parent2, *, shape=STAR, max_ports=6,
 python eaqga.py --algorithms original \
   --sizes 30 --population 10 --generations 20 \
   --subsets 10 --runs 10 --preset paper \
-  --original-runs 10 --original-crossover ea \
+  --original-runs 10 --original-crossover-selection ea \
   --jobs 8 --save-table
 ```
 

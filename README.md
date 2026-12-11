@@ -37,38 +37,89 @@ rode sem `--quick`.
 
 ```text
 eaqga/
-├── eaqga/
-│   ├── __init__.py
-│   └── utils/           # utilitários copiados do repo QGA
-│       ├── __init__.py
-│       ├── embellish.py
-│       ├── formats.py
-│       └── progressbar.py
-├── docs/                # especificação, plano, diff e leftovers
-├── reference/           # código antigo, só para consulta
-│   ├── Individuo.py
-│   └── config.py
-├── visualization/       # gráficos de análise (portas, fitness)
-├── tests/
-├── requirements.txt
-└── README.md
+├── eaqga/                  # pacote principal
+│   ├── config.py           # configs, enums e guards
+│   ├── instance.py         # QUBO, fitness e brute force
+│   ├── portfolio.py        # dados, μ/Σ e QUBO do portfólio
+│   ├── crossover.py        # pares correlacionados e florestas de CNOTs
+│   ├── individuo.py        # genoma 1Q e circuito do híbrido
+│   ├── population.py       # seleção, crossover/mutação e métricas
+│   ├── runner.py           # laço do híbrido
+│   ├── baseline.py         # EAQGA fiel (Algorithm 1)
+│   ├── original_adapter.py # segundo baseline: motor QGA vendorizado
+│   ├── original_crossover.py # crossover EA no indivíduo original
+│   ├── history.py          # CSVs de execução/histórico
+│   ├── fitness.py          # avaliação por shots
+│   ├── b3.py               # draft B3/Ibovespa (experimental)
+│   └── utils/              # terminal, formatação e barras
+├── original/               # vendor do motor QGA antigo (com ajustes locais)
+├── scripts/                # auxiliares: monitor, análise e tabelas
+├── visualization/          # gráficos e animações
+├── thesis/                 # E4: microbenchmarks e transpilação
+├── docs/                   # especificação, decisões, planos e glossário
+├── tests/                  # integridade e smoke test
+├── data/                   # cache de preços (gerado; não versionado)
+├── outputs/                # resultados (gerado; não versionado)
+└── eaqga.py                # CLI dos experimentos
 ```
+
+O antigo `reference/` foi removido. O código antigo que ainda importa está no
+vendor `original/`; o `reference/README.md` descrevia uma consulta que já não
+existe.
 
 ## Status
 
+Implementação:
+
 - [x] Documentação de arquitetura e baseline
-- [x] Cross-check com o guia do Gemini
 - [x] Arquitetura: `S = n`, Leitura A, 1Q Hilbert + floresta de CNOTs
-- [x] Pipeline de dados verificado: `qiskit-finance 0.4.1` + `yfinance` com
-  `auto_adjust=False` (o provider falha com o default novo do `yfinance`)
-- [x] Exportação do histórico por geração (`history-*.csv`)
-- [x] Original reprodutível por seed (simulador + mutação)
-- [x] Gráfico geração × portas por tipo (`visualization/plot_gate_progress.py`)
-- [x] Circuitos do melhor indivíduo (`visualization/draw_best_circuits.py`)
-- [x] Flag `--no-initial-h` (só população inicial) e ablação da camada `H^S`
-- [x] Primeiro lote de utilitários (`utils/`) e referência
-- [ ] Fechar forma da floresta e bias
+- [x] Baseline EAQGA fiel (`eaqga/baseline.py`) e híbrido (`eaqga/runner.py`)
+- [x] Original vendorizado e reprodutível por seed (`eaqga/original_adapter.py`)
+- [x] Pipeline de dados: `qiskit-finance 0.4.1` + `yfinance` com `auto_adjust=False`
+- [x] Histórico por geração (`history-*.csv`), tabelas e curvas
+- [x] Watchdog nativo (`--task-timeout`, `--task-retries`, `--subset-*`)
+- [x] Crossover EA no indivíduo original (E2)
+- [x] E4: microbenchmarks e transpilação em `thesis/`
+- [x] Ablações de bias, seleção e mutação disponíveis como flags experimentais
+
+Pesquisa em aberto:
+
+- [ ] Validar o baseline contra as Tabelas I/II do paper
+- [ ] Fechar a decisão de bias do híbrido
 - [ ] Spec de genótipo/fenótipo
-- [ ] EAQGA fiel (baseline)
-- [ ] Indivíduo híbrido + população + runner
-- [ ] Portfólio QUBO e comparação estatística
+- [ ] Métrica primária de exploração e estatística final
+
+## Flags experimentais
+
+O default de cada flag é o protocolo principal. As variantes abaixo existem para
+ablação/análise e não devem ser lidas como recomendação:
+
+- `--selection-metric {best,mean,median}`: `best` é o default; `mean`/`median`
+  são ablações (H1).
+- `--bias-layer {none,pre,post,both}`: `none` é o default; a camada `H T^k H`
+  é ablação (ver `docs/Improvements.md` §10).
+- `--adaptive-mutation`: mutação adaptativa do FbQGA; ablação, não protocolo.
+- `--universe b3`: draft B3/Ibovespa; o protocolo principal usa `sp500`.
+- `--original-crossover-selection ea` e `--original-forest-shape {star,path}`:
+  ablações do E2.
+- `--crossover`, `--mutation-rate`, `--mutation-min-changes`: knobs de ablação
+  do híbrido.
+
+## Nomenclatura dos experimentos
+
+- **E1–E4** (em `docs/PLANO.md` e `thesis/`): original, crossover EA, bias e
+  transpilação.
+- **H1–H6** (em `docs/Improvements.md`): experimentos do híbrido.
+
+Os dois vocabulários são intencionais. Não use `E*` para experimentos do híbrido
+nem `H*` para os do original/transpilação.
+
+## Documentação
+
+- `docs/01` — especificação do baseline EAQGA (referência viva).
+- `docs/04` — memória e paralelismo do Aer (referência viva).
+- `docs/leftovers.md` — decisões, alternativas e pontos em aberto.
+- `docs/Improvements.md` — diagnóstico do híbrido e experimentos H1–H6.
+- `docs/ABLATIONS.md` — catálogo das ablações rodadas e como reproduzir.
+- `docs/PLANO.md` — plano E1–E4 executado; registro histórico.
+- `docs/00`, `02`, `03` — documentos históricos, anteriores ao vendor.

@@ -369,8 +369,9 @@ pela posição no desenho.
   Wikipedia em **2024-09-30** (503 tickers, 480 com dados), não da lista atual
   (que difere em 44 entradas/saídas). Cache em
   `data/prices/sp500_tickers_2024-09-30.csv`.
-- [x] **Draft B3:** `eaqga/b3.py` lê o Ibovespa via `yfinance` com sufixo
-  `.SA`, reutilizando o mesmo pipeline de preços/`μ`/`Σ`/QUBO.
+- [x] **Draft B3 (experimental):** `eaqga/b3.py` lê o Ibovespa via `yfinance`
+  com sufixo `.SA`, reutilizando o mesmo pipeline de preços/`μ`/`Σ`/QUBO. Fica
+  fora do protocolo principal (`sp500`); a flag `--universe b3` é uma ablação.
 
 ---
 
@@ -415,5 +416,6 @@ pela posição no desenho.
 - [ ] Escrever o spec de genótipo/fenótipo (o que é herdado, gerado e mutado).
 - [x] Implementar o baseline EAQGA (dummy).
 - [ ] Validar o baseline contra as Tabelas I/II.
-- [ ] Implementar o híbrido (P2–P4) com a ablação mínima.
+- [x] Implementar o híbrido (P2–P4); as ablações mínimas estão nas flags
+  experimentais do CLI.
 - [ ] Escolher a métrica de exploração e rodar a estatística.

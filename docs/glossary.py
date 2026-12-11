@@ -1,13 +1,19 @@
-"""Glossário dos endpoints executáveis do repositório.
+"""Glossário dos endpoints do núcleo experimental.
 
-Um **endpoint** é um arquivo que se roda direto (``python arquivo.py``) e faz
-alguma coisa: teste, checagem ou experimento. Módulos de biblioteca
-(``eaqga/runner.py``, ``eaqga/portfolio.py``, ...) não são endpoints: eles são
-importados por alguém.
+Um **endpoint** aqui é um arquivo do núcleo que se roda direto
+(``python arquivo.py``): o CLI ``eaqga.py``, os testes e este glossário.
+Módulos de biblioteca (``eaqga/runner.py``, ``eaqga/portfolio.py``, ...) não são
+endpoints: eles são importados por alguém.
+
+Os scripts de análise em ``scripts/``, os gráficos em ``visualization/`` e os
+estudos de transpilação em ``thesis/`` são auxiliares e ficam fora deste
+glossário; cada um documenta o próprio uso no topo do arquivo (ou no README da
+pasta). Incluí-los aqui só duplicaria a lista de flags sem garantir que estejam
+em dia.
 
 O glossário é estático, mas ``--check`` compara as flags listadas com as
-declaradas no código — se alguém adicionar ``--nova-flag`` e esquecer daqui, o
-check acusa.
+declaradas no código — se alguém adicionar ``--nova-flag`` ao núcleo e esquecer
+daqui, o check acusa.
 
 Uso:
     python docs/glossary.py                 # tudo
@@ -102,34 +108,77 @@ ENDPOINTS: tuple[Endpoint, ...] = (
             Flag("--sizes N [N ...]", "tamanhos (paper: 30 40)."),
             Flag("--population N [N ...]", "populações (paper: 10 20; default: 20)."),
             Flag("--subsets N", "subconjuntos disjuntos por tamanho (10)."),
+            Flag(
+                "--subset-seed N",
+                "seed do sorteio dos subsets; default: --seed (troca carteiras sem trocar runs).",
+            ),
+            Flag(
+                "--exclude-subsets LISTA",
+                "exclui subsets: '8,9' ou '40:8' (por tamanho).",
+            ),
+            Flag(
+                "--subset-failures N",
+                "watchdog: abandona o subset após N tarefas abandonadas; 0 desliga.",
+            ),
+            Flag(
+                "--subset-budget S",
+                "watchdog: descarta o resto do subset após S segundos acumulados; 0 desliga.",
+            ),
             Flag("--runs N", "execuções por subset (paper: 100)."),
             Flag("--generations N", "T_max, gerações (paper: 20)."),
             Flag("--algorithms {baseline,ours,original}", "quais rodam (default: os três)."),
             Flag("--original-runs N", "runs do original (paper: 100; default: 5)."),
             Flag("--shots-baseline N", "shots do baseline (default do preset)."),
+            Flag(
+                "--p-a P",
+                "probabilidade de reproduzir o bit do pai no baseline (0, 1).",
+            ),
             Flag("--shots-ours N", "shots do híbrido (default do preset)."),
             Flag("--shots-original N", "shots do original (default do preset)."),
             Flag("--initial-h / --no-initial-h", "H^S na população inicial do híbrido."),
             Flag("--fixed-h / --no-fixed-h", "H^S nas gerações 1..T do híbrido."),
             Flag("--mutation-rate P", "p_mut do híbrido (default do preset)."),
             Flag(
+                "--mutation-min-changes N",
+                "mínimo de genes 1Q trocados por filho (default: 1).",
+            ),
+            Flag(
+                "--crossover {uniform,one_point,none,none_random}",
+                "crossover 1Q do ours: uniforme ou 1 ponto por coluna.",
+            ),
+            Flag(
+                "--evaluation-mode {scalar,vectorized}",
+                "avaliação do QUBO no ours (default: scalar).",
+            ),
+            Flag(
                 "--adaptive-mutation",
-                "p_mut do FbQGA: sobe quando o std do fitness cai (teto 2× a base).",
+                "ablação: p_mut do FbQGA sobe quando o std do fitness cai.",
             ),
             Flag(
                 "--selection-metric {best,mean,median}",
-                "critério de ranqueamento do híbrido (default: best).",
+                "ablação: ranqueamento do híbrido (default: best).",
             ),
             Flag(
                 "--bias-layer {none,pre,post,both}",
-                "camada 1Q fixa de bias (H T^k H) baseada no pai (default: none).",
+                "ablação: camada 1Q fixa de bias (H T^k H; default: none).",
             ),
             Flag("--original-mutation P", "p_mut do original (default do preset)."),
             Flag(
-                "--original-door-type {0,1,2,3,-1}",
-                "conjunto de portas do original (2 = Hilbert).",
+                "--original-crossover-selection {vertical,horizontal,mixed,paper,ea}",
+                "crossover do original; 'ea' é a ablação E2 com a floresta do EAQGA.",
             ),
-            Flag("--universe {sp500,b3,default}", "S&P 500, B3 draft ou 30 large caps."),
+            Flag(
+                "--original-forest-shape {star,path}",
+                "topologia da floresta do crossover EA do E2 (default: star).",
+            ),
+            Flag(
+                "--original-door-type {-1,0,1,2,3,4}",
+                "conjunto de portas do original (2 = Hilbert; 4 = Hilbert sem 3Q).",
+            ),
+            Flag(
+                "--universe {sp500,b3,default}",
+                "S&P 500 (protocolo), B3 draft experimental ou 30 large caps.",
+            ),
             Flag("--as-of DATE", "constituintes do S&P na data (paper: 2024-09-30)."),
             Flag("--jobs N", "workers do joblib (default: min(8, cpus))."),
             Flag(
