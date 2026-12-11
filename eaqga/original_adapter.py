@@ -21,9 +21,14 @@ Três decisões de adaptação (nenhuma altera o algoritmo):
    ``mutacao`` sem ``rng`` (cai em ``secrets.randbits``). O adapter injeta uma
    sequência determinística de seeds por execução, tanto na simulação quanto na
    mutação, sem alterar a lógica do algoritmo.
+5. **Crossover EA (opcional).** Com ``crossover_selection="ea"``, a floresta de
+   CNOTs do EAQGA é mapeada nas últimas colunas do genoma original
+   (:mod:`eaqga.original_crossover`). É a única troca: mutação, seleção,
+   elitismo e orçamento de ``num_portas`` continuam do original.
 
-O que **não** mudamos: seleção, crossover, mutação, elitismo, número de portas,
-conjunto de portas e o loop de gerações — tudo do original.
+O que **não** mudamos por padrão: seleção, crossover vertical, mutação,
+elitismo, número de portas, conjunto de portas e o loop de gerações do
+original.
 """
 
 from __future__ import annotations
@@ -44,8 +49,9 @@ from types import ModuleType
 from qiskit import QuantumCircuit
 from qiskit_aer import AerSimulator
 
-from .config import BackendKind
+from .config import BackendKind, ForestShape
 from .instance import QUBOInstance
+from .original_crossover import crossover_ea
 
 __all__ = [
     "OriginalMember",
@@ -61,6 +67,7 @@ _ENGINE: ModuleType | None = None
 _INDIVIDUO: ModuleType | None = None
 _PRISTINE_CALCULAR = None
 _PRISTINE_MUTACAO = None
+_PRISTINE_CROSSOVER = None
 
 
 def load_engine() -> tuple[ModuleType, ModuleType]:
@@ -92,9 +99,10 @@ def load_engine() -> tuple[ModuleType, ModuleType]:
     individuo_module = importlib.import_module("src.Individuo")
     engine_module = importlib.import_module("ParallelQuantumGA")
 
-    global _PRISTINE_CALCULAR, _PRISTINE_MUTACAO
+    global _PRISTINE_CALCULAR, _PRISTINE_MUTACAO, _PRISTINE_CROSSOVER
     _PRISTINE_CALCULAR = individuo_module.Individuo.calcular_fitness
     _PRISTINE_MUTACAO = individuo_module.Individuo.mutacao
+    _PRISTINE_CROSSOVER = individuo_module.Individuo.crossover
 
     _INDIVIDUO = individuo_module
     _ENGINE = engine_module
@@ -255,6 +263,52 @@ def _make_simulator(
     return factory
 
 
+def _crossover_ea(
+    parent,
+    outro,
+    context: dict[str, object],
+):
+    """Monta os filhos com a floresta EA e mantém o orçamento de colunas."""
+
+    size = int(parent.num_variaveis)
+    first_bits = _bits_from_location(list(parent.location or []), size)
+    second_bits = _bits_from_location(list(outro.location or []), size)
+
+    columns = int(context["num_portas"])
+    t_max = int(context["t_max"])
+
+    def spawn():
+        return type(parent)(
+            parent.geracao + 1,
+            columns,
+            parent.num_variaveis,
+            parent.door_type,
+            parent.domain,
+            parent.seed,
+        )
+
+    rng = random.Random(parent.seed + outro.seed + parent.geracao + 4)
+
+    child1, child2 = crossover_ea(
+        parent,
+        outro,
+        spawn=spawn,
+        first_bits=first_bits,
+        second_bits=second_bits,
+        coupling=context["coupling"],
+        t=min(max(parent.geracao + 1, 1), t_max),
+        t_max=t_max,
+        p_s=float(context["p_s"]),
+        num_portas=columns,
+        shape=context["shape"],
+        max_degree=context["max_degree"],
+        rng=rng,
+    )
+
+    parent.pass_sigma_es(outro, child1, child2, rng)
+    return child1, child2
+
+
 def run_original(
     instance: QUBOInstance,
     *,
@@ -271,6 +325,9 @@ def run_original(
     selection_method: str = "tournament",
     tournament_size: int = 3,
     crossover_selection: str = "vertical",
+    forest_shape: ForestShape = ForestShape.STAR,
+    p_s: float = 0.6,
+    max_degree: int | None = None,
     sigma_es: bool = False,
     annealing_window: bool = False,
 ) -> OriginalResult:
@@ -296,7 +353,7 @@ def run_original(
         raise ValueError("generations deve ser int >= 1.")
     if isinstance(seed, bool) or seed < 0:
         raise ValueError("seed deve ser int >= 0.")
-    if door_type not in (0, 1, 2, 3, -1):
+    if door_type not in (0, 1, 2, 3, 4, -1):
         raise ValueError(f"door_type inválido: {door_type}.")
     if not isinstance(backend, BackendKind):
         raise TypeError(
@@ -310,10 +367,20 @@ def run_original(
         raise ValueError(
             f"selection_method inválido: {selection_method!r}."
         )
-    if crossover_selection not in ("vertical", "horizontal", "mixed", "paper"):
+    if crossover_selection not in ("vertical", "horizontal", "mixed", "paper", "ea"):
         raise ValueError(
             f"crossover_selection inválido: {crossover_selection!r}."
         )
+    if not isinstance(forest_shape, ForestShape):
+        raise TypeError(
+            "forest_shape deve ser ForestShape, recebeu "
+            f"{type(forest_shape).__name__}."
+        )
+    if forest_shape is ForestShape.STAR:
+        if max_degree is not None:
+            raise ValueError("ForestShape.STAR não usa max_degree; passe None.")
+    elif max_degree is None or max_degree < 2:
+        raise ValueError("PATH/BOUNDED exigem max_degree >= 2.")
     if not isinstance(sigma_es, bool):
         raise TypeError("sigma_es deve ser bool.")
     if not isinstance(annealing_window, bool):
@@ -355,6 +422,30 @@ def run_original(
 
     setattr(individuo_module.Individuo, "mutacao", mutacao)
 
+    base_crossover = _PRISTINE_CROSSOVER
+    if base_crossover is None:  # pragma: no cover - load_engine sempre define
+        raise RuntimeError("motor original não carregado corretamente.")
+
+    ea_context: dict[str, object] | None = None
+    if crossover_selection == "ea":
+        ea_context = {
+            "coupling": instance.coupling,
+            "p_s": p_s,
+            "shape": forest_shape,
+            "max_degree": max_degree,
+            "t_max": generations,
+            "num_portas": num_portas,
+        }
+
+    def crossover(self, outro, method="vertical"):
+        if method == "ea":
+            if ea_context is None:
+                raise RuntimeError("crossover EA chamado sem contexto.")
+            return _crossover_ea(self, outro, ea_context)
+        return base_crossover(self, outro, method)
+
+    setattr(individuo_module.Individuo, "crossover", crossover)
+
     if shots is None:
         setattr(individuo_module.Individuo, "calcular_fitness", base_calcular)
     else:
@@ -388,7 +479,8 @@ def run_original(
         elite_size=elite_size,
         selection_method=selection_method,
         tournament_size=tournament_size,
-        crossover_selection=crossover_selection,
+        # O motor valida a string no __init__; "ea" é nosso dispatcher.
+        crossover_selection="vertical" if crossover_selection == "ea" else crossover_selection,
         crossover_rate=crossover_rate,
         mutation_rate=mutation_rate,
         annealing_window=annealing_window,
@@ -398,6 +490,7 @@ def run_original(
         verbose=False,
         dataCollection=True,
     )
+    engine.crossover_selection = crossover_selection
 
     start = time.perf_counter()
 

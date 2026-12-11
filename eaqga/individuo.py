@@ -413,11 +413,15 @@ def crossover_genomes(
     rng: random.Random,
     *,
     mix: float = 0.5,
+    kind: str = "uniform",
 ) -> Genome:
-    """Crossover uniforme gene a gene entre dois genomas.
+    """Crossover entre dois genomas 1Q (os CNOTs não estão aqui).
 
-    ``mix`` é a probabilidade de pegar o gene do **segundo** pai. Os dois
-    genomas precisam ter o mesmo formato (``num_columns × size``).
+    ``kind='uniform'`` mistura gene a gene (``mix`` = probabilidade de pegar o
+    gene do segundo pai). ``kind='one_point'`` corta em uma coluna e troca o
+    bloco da direita; com uma coluna só, devolve um dos pais. ``kind='none'``
+    não cruza: copia o genoma do primeiro pai (o elite). ``kind='none_random'``
+    também não cruza, mas sorteia qual dos dois pais é copiado.
     """
 
     if not isinstance(first, Genome) or not isinstance(second, Genome):
@@ -433,6 +437,30 @@ def crossover_genomes(
     probability = _require_rate("mix", mix)
     if not isinstance(rng, random.Random):
         raise TypeError(f"rng deve ser random.Random, recebeu {type(rng).__name__}.")
+    if kind not in ("uniform", "one_point", "none", "none_random"):
+        raise ValueError(
+            "kind deve ser 'uniform', 'one_point', 'none' ou 'none_random', "
+            f"recebeu {kind!r}."
+        )
+
+    if kind == "none":
+        return Genome(first.gates)
+    if kind == "none_random":
+        chosen = first if rng.random() < 0.5 else second
+        return Genome(chosen.gates)
+
+    if kind == "one_point":
+        if first.num_columns < 2:
+            return Genome(first.gates)
+        cut = rng.randint(1, first.num_columns - 1)
+        if rng.random() < 0.5:
+            left, right = first, second
+        else:
+            left, right = second, first
+        return Genome(
+            tuple(left.gates[column] for column in range(cut))
+            + tuple(right.gates[column] for column in range(cut, first.num_columns))
+        )
 
     return Genome(
         tuple(

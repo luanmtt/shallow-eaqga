@@ -13,7 +13,7 @@ para quando faltar cobertura:
 
 A lista ``B3_TICKERS`` é um **draft**, não a composição oficial do Ibovespa —
 o índice é revisado periodicamente. Para o artigo, o universo é o S&P 500; a B3
-serve para validar o pipeline em outro mercado.
+é experimental e serve para validar o pipeline em outro mercado.
 """
 
 from __future__ import annotations

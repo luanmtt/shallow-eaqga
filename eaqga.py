@@ -89,6 +89,7 @@ from eaqga.config import (
     BackendKind,
     BaselineConfig,
     BiasLayer,
+    EvaluationMode,
     ForestShape,
     GateSet,
     HybridConfig,
@@ -119,8 +120,13 @@ RUN_COLUMNS = (
     "initial_h",
     "fixed_h",
     "adaptive_mutation",
+    "mutation_rate",
     "selection_metric",
     "bias_layer",
+    "crossover_kind",
+    "mutation_min_changes",
+    "evaluation_mode",
+    "p_a",
     "algorithm",
     "subset",
     "run",
@@ -134,6 +140,7 @@ RUN_COLUMNS = (
     "best_fitness_bits",
     "best_fitness_internal",
     "original_crossover_selection",
+    "original_forest_shape",
     "original_selection",
     "original_tournament",
     "original_sigma_es",
@@ -153,8 +160,13 @@ class RunRow(TypedDict):
     initial_h: bool
     fixed_h: bool
     adaptive_mutation: bool
+    mutation_rate: float
     selection_metric: str
     bias_layer: str
+    crossover_kind: str
+    mutation_min_changes: int
+    evaluation_mode: str
+    p_a: float
     algorithm: str
     subset: int
     run: int
@@ -168,6 +180,7 @@ class RunRow(TypedDict):
     best_fitness_bits: float
     best_fitness_internal: float
     original_crossover_selection: str
+    original_forest_shape: str
     original_selection: str
     original_tournament: int
     original_sigma_es: bool
@@ -244,10 +257,14 @@ class Protocol:
     original_crossover: float
     original_mutation: float
     original_crossover_selection: str = "vertical"
+    original_forest_shape: ForestShape = ForestShape.STAR
     original_selection: str = "tournament"
     original_tournament: int = 3
     original_sigma_es: bool = False
     original_annealing: bool = False
+    ours_crossover: str = "uniform"
+    ours_min_changes: int = 1
+    ours_evaluation: str = "scalar"
 
 
 @dataclass(frozen=True, slots=True)
@@ -386,6 +403,13 @@ def _run_one(spec: RunSpec) -> tuple[RunRow, list[dict[str, object]]]:
             selection_method=spec.protocol.original_selection,
             tournament_size=spec.protocol.original_tournament,
             crossover_selection=spec.protocol.original_crossover_selection,
+            forest_shape=spec.protocol.original_forest_shape,
+            p_s=spec.protocol.p_s,
+            max_degree=(
+                2
+                if spec.protocol.original_forest_shape is ForestShape.PATH
+                else None
+            ),
             sigma_es=spec.protocol.original_sigma_es,
             annealing_window=spec.protocol.original_annealing,
         )
@@ -421,6 +445,8 @@ def _run_one(spec: RunSpec) -> tuple[RunRow, list[dict[str, object]]]:
             forest_shape=ForestShape.PATH,
             max_degree=2,
             mutation_rate=spec.protocol.mutation_rate,
+            mutation_min_changes=spec.protocol.ours_min_changes,
+            crossover_kind=spec.protocol.ours_crossover,
             adaptive_mutation=spec.adaptive_mutation,
             selection_metric=SelectionMetric(spec.selection_metric),
             bias_layer=BiasLayer(spec.bias_layer),
@@ -429,6 +455,7 @@ def _run_one(spec: RunSpec) -> tuple[RunRow, list[dict[str, object]]]:
             fixed_h=spec.fixed_h,
             seed=spec.seed,
             backend=BackendKind.MPS,
+            evaluation_mode=EvaluationMode(spec.protocol.ours_evaluation),
             verbose=False,
         )
         result = run_hybrid(
@@ -447,8 +474,13 @@ def _run_one(spec: RunSpec) -> tuple[RunRow, list[dict[str, object]]]:
         "initial_h": spec.initial_h,
         "fixed_h": spec.fixed_h,
         "adaptive_mutation": spec.adaptive_mutation,
+        "mutation_rate": spec.protocol.mutation_rate,
         "selection_metric": spec.selection_metric,
         "bias_layer": spec.bias_layer,
+        "crossover_kind": spec.protocol.ours_crossover,
+        "mutation_min_changes": spec.protocol.ours_min_changes,
+        "evaluation_mode": spec.protocol.ours_evaluation,
+        "p_a": spec.protocol.p_a,
         "algorithm": spec.algorithm,
         "subset": spec.subset,
         "run": spec.run,
@@ -466,6 +498,7 @@ def _run_one(spec: RunSpec) -> tuple[RunRow, list[dict[str, object]]]:
         ),
         "best_fitness_internal": float(result.best_fitness),
         "original_crossover_selection": spec.protocol.original_crossover_selection,
+        "original_forest_shape": spec.protocol.original_forest_shape.value,
         "original_selection": spec.protocol.original_selection,
         "original_tournament": spec.protocol.original_tournament,
         "original_sigma_es": spec.protocol.original_sigma_es,
@@ -556,10 +589,39 @@ def _local_search_reference(
 # Tarefas
 
 
+def _parse_subset_exclusions(raw: str) -> dict[int | None, set[int]]:
+    """Converte ``8,9`` ou ``40:8`` em índices de subset a excluir.
+
+    A chave ``None`` guarda exclusões que valem para qualquer tamanho.
+    """
+
+    excluded: dict[int | None, set[int]] = {}
+
+    for token in raw.replace(" ", "").split(","):
+        if not token:
+            continue
+
+        scope, separator, index = token.partition(":")
+        try:
+            if separator:
+                size = int(scope)
+                subset = int(index)
+                excluded.setdefault(size, set()).add(subset)
+            else:
+                excluded.setdefault(None, set()).add(int(scope))
+        except ValueError:
+            raise SystemExit(f"--exclude-subsets inválido: {token!r}.") from None
+
+    if any(value < 0 for values in excluded.values() for value in values):
+        raise SystemExit("--exclude-subsets não aceita índice negativo.")
+
+    return excluded
+
+
 def _build_tasks(
     mu: np.ndarray,
     sigma: np.ndarray,
-    universes: dict[int, list[tuple[int, ...]]],
+    universes: dict[int, list[tuple[int, tuple[int, ...]]]],
     *,
     algorithms: list[str],
     populations: list[int],
@@ -580,7 +642,7 @@ def _build_tasks(
     tasks: list[RunSpec] = []
 
     for size, subsets in universes.items():
-        for subset_index, indices in enumerate(subsets):
+        for subset_index, indices in subsets:
             subset_mu = mu[list(indices)].copy()
             subset_sigma = sigma[np.ix_(indices, indices)].copy()
 
@@ -628,7 +690,6 @@ def _run_all(
 
     rows: list[RunRow] = []
     started = time.perf_counter()
-    single_process = jobs == 1
     interactive = sys.stdout.isatty() and not (
         tasks and tasks[0].progress
     )
@@ -759,6 +820,27 @@ def _watchdog_run_task(
     return cast(RunRow, row), cast(list[dict[str, object]], history)
 
 
+_RETRY_SEED_STRIDE = 1_000_003
+
+
+def _task_group(task: RunSpec) -> tuple[int, int, str, int]:
+    return (task.size, task.population, task.algorithm, task.subset)
+
+
+def _drop_pending(
+    pending: deque[tuple[RunSpec, int]],
+    group: tuple[int, int, str, int],
+) -> tuple[deque[tuple[RunSpec, int]], list[RunSpec]]:
+    keep: deque[tuple[RunSpec, int]] = deque()
+    dropped: list[RunSpec] = []
+    for task, attempt in pending:
+        if _task_group(task) == group:
+            dropped.append(task)
+        else:
+            keep.append((task, attempt))
+    return keep, dropped
+
+
 def _run_all_watchdog(
     tasks: list[RunSpec],
     path: Path,
@@ -767,13 +849,22 @@ def _run_all_watchdog(
     jobs: int,
     timeout: int,
     retries: int,
+    subset_failures: int = 0,
+    subset_budget: int = 0,
     timings: dict[str, float] | None = None,
 ) -> list[RunRow]:
     """Como ``_run_all``, mas com timeout e retry por tarefa.
 
     Cada tarefa roda em um subprocesso próprio. Se estourar ``timeout``, o
     grupo do processo é morto. Falhas são retentadas até ``retries`` tentativas;
-    depois disso, a tarefa é abandonada e listada em ``watchdog-failures-*.txt``.
+    cada tentativa usa uma seed nova, para não repetir o mesmo circuito. Depois
+    disso, a tarefa é abandonada e listada em ``watchdog-failures-*.txt``.
+
+    Dois circuit breakers por subset (mesmo S, população e algoritmo):
+
+    - ``subset_failures``: descarta o resto do subset após N abandonos;
+    - ``subset_budget``: descarta o resto do subset após N segundos acumulados,
+      mesmo que as tarefas estejam terminando (detecta MPS caro, não só trave).
     """
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -781,12 +872,33 @@ def _run_all_watchdog(
 
     rows: list[RunRow] = []
     failures: list[RunSpec] = []
+    skipped: list[RunSpec] = []
+    abandoned: dict[tuple[int, int, str, int], int] = {}
+    spent: dict[tuple[int, int, str, int], float] = {}
+    retries_log: list[str] = []
     started = time.perf_counter()
     total = len(tasks)
     completed = 0
     stride = max(1, total // 20) if total else 1
 
     pending: deque[tuple[RunSpec, int]] = deque((task, 1) for task in tasks)
+
+    def drop_group(group: tuple[int, int, str, int], reason: str) -> int:
+        nonlocal pending, total
+        keep, dropped = _drop_pending(pending, group)
+        if not dropped:
+            return 0
+        pending = keep
+        total -= len(dropped)
+        skipped.extend(dropped)
+        size, population, algorithm, subset = group
+        print(
+            f"  watchdog: subset ABANDONADO "
+            f"(S={size}, N={population}, {algorithm}, subset={subset}) "
+            f"após {reason} — {len(dropped)} tarefas descartadas",
+            flush=True,
+        )
+        return len(dropped)
 
     with path.open("w", newline="", encoding="utf-8") as handle, (
         history_path.open("w", newline="", encoding="utf-8")
@@ -803,36 +915,58 @@ def _run_all_watchdog(
         history_writer.writeheader()
 
         with ThreadPoolExecutor(max_workers=jobs) as executor:
-            active: dict[object, tuple[RunSpec, int]] = {}
+            active: dict[object, tuple[RunSpec, int, float]] = {}
 
             while pending or active:
                 while pending and len(active) < jobs:
                     task, attempt = pending.popleft()
+                    submitted = (
+                        task
+                        if attempt == 1
+                        else replace(
+                            task,
+                            seed=task.seed + (attempt - 1) * _RETRY_SEED_STRIDE,
+                        )
+                    )
                     future = executor.submit(
                         _watchdog_run_task,
-                        task,
+                        submitted,
                         timeout,
                         Path(temp_dir),
                     )
-                    active[future] = (task, attempt)
+                    active[future] = (task, attempt, time.perf_counter())
 
                 done, _ = wait(active, return_when=FIRST_COMPLETED)
                 for future in done:
-                    task, attempt = active.pop(future)
+                    task, attempt, attempt_started = active.pop(future)
+                    group = _task_group(task)
+                    spent[group] = spent.get(group, 0.0) + (
+                        time.perf_counter() - attempt_started
+                    )
+
                     try:
                         row, generations = future.result()
                     except Exception as exc:  # noqa: BLE001
                         if attempt < retries:
+                            retries_log.append(
+                                f"S={task.size} N={task.population} "
+                                f"{task.algorithm} subset={task.subset} "
+                                f"run={task.run} tentativa={attempt + 1} "
+                                f"seed={task.seed + attempt * _RETRY_SEED_STRIDE} "
+                                f"(original {task.seed})"
+                            )
                             print(
                                 f"  watchdog: tentativa {attempt}/{retries} "
                                 f"falhou ({task.algorithm}, S={task.size}, "
                                 f"N={task.population}, subset={task.subset}, "
-                                f"run={task.run}): {exc} — retentando",
+                                f"run={task.run}): {exc} — retentando com "
+                                f"seed={task.seed + attempt * _RETRY_SEED_STRIDE}",
                                 flush=True,
                             )
                             pending.append((task, attempt + 1))
                         else:
                             failures.append(task)
+                            abandoned[group] = abandoned.get(group, 0) + 1
                             print(
                                 f"  watchdog: ABANDONADO após {attempt} "
                                 f"tentativas ({task.algorithm}, S={task.size}, "
@@ -840,27 +974,39 @@ def _run_all_watchdog(
                                 f"run={task.run}): {exc}",
                                 flush=True,
                             )
-                        continue
 
-                    if completed == 0 and timings is not None:
-                        timings["primeiro"] = time.perf_counter() - started
-                    writer.writerow(row)
-                    history_writer.writerows(generations)
-                    handle.flush()
-                    history_handle.flush()
-                    rows.append(row)
-                    completed += 1
+                            if (
+                                subset_failures
+                                and abandoned[group] >= subset_failures
+                            ):
+                                drop_group(group, f"{abandoned[group]} falhas")
+                    else:
+                        if completed == 0 and timings is not None:
+                            timings["primeiro"] = time.perf_counter() - started
+                        writer.writerow(row)
+                        history_writer.writerows(generations)
+                        handle.flush()
+                        history_handle.flush()
+                        rows.append(row)
+                        completed += 1
 
-                    if completed % stride and completed != total:
-                        continue
-                    elapsed = time.perf_counter() - started
-                    rate = completed / elapsed if elapsed else 0.0
-                    eta = ((total - completed) / rate if rate else 0.0) / 60
-                    print(
-                        f"  {completed}/{total} execuções · {rate:.2f}/s · "
-                        f"ETA {eta:.1f} min",
-                        flush=True,
-                    )
+                        if not completed % stride or completed == total:
+                            elapsed = time.perf_counter() - started
+                            rate = completed / elapsed if elapsed else 0.0
+                            eta = (
+                                (total - completed) / rate if rate else 0.0
+                            ) / 60
+                            print(
+                                f"  {completed}/{total} execuções · "
+                                f"{rate:.2f}/s · ETA {eta:.1f} min",
+                                flush=True,
+                            )
+
+                    if subset_budget and spent[group] >= subset_budget:
+                        drop_group(
+                            group,
+                            f"{spent[group]:.0f}s acumulados",
+                        )
 
     if failures:
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -875,6 +1021,29 @@ def _run_all_watchdog(
             encoding="utf-8",
         )
         print(f"  watchdog: {len(failures)} tarefas abandonadas → {failure_path}")
+
+    if retries_log:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        retry_path = path.parent / f"watchdog-retries-{stamp}.txt"
+        retry_path.write_text(
+            "\n".join(retries_log) + "\n",
+            encoding="utf-8",
+        )
+        print(f"  watchdog: {len(retries_log)} retentativas → {retry_path}")
+
+    if skipped:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        skip_path = path.parent / f"watchdog-subset-skips-{stamp}.txt"
+        skip_path.write_text(
+            "\n".join(
+                f"S={task.size} N={task.population} {task.algorithm} "
+                f"subset={task.subset} run={task.run}"
+                for task in skipped
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"  watchdog: {len(skipped)} tarefas ignoradas → {skip_path}")
 
     print()
     if timings is not None:
@@ -1116,6 +1285,42 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--sizes", nargs="+", type=int, default=None)
     parser.add_argument("--population", nargs="+", type=int, default=None)
     parser.add_argument("--subsets", type=int, default=None)
+    parser.add_argument(
+        "--subset-seed",
+        type=int,
+        default=None,
+        help=(
+            "seed do sorteio dos subsets (default: --seed). Use outro valor "
+            "para trocar as carteiras sem mudar as seeds das runs."
+        ),
+    )
+    parser.add_argument(
+        "--exclude-subsets",
+        type=str,
+        default="",
+        help=(
+            "subsets a excluir: '8,9' (todos os tamanhos) ou '40:8' "
+            "(só S=40). O índice original é preservado no CSV."
+        ),
+    )
+    parser.add_argument(
+        "--subset-failures",
+        type=int,
+        default=0,
+        help=(
+            "watchdog: abandona o subset após N tarefas abandonadas e descarta "
+            "as restantes; 0 desliga (default: 0)."
+        ),
+    )
+    parser.add_argument(
+        "--subset-budget",
+        type=int,
+        default=0,
+        help=(
+            "watchdog: descarta o resto do subset após N segundos acumulados, "
+            "mesmo sem falha; 0 desliga (default: 0)."
+        ),
+    )
     parser.add_argument("--runs", type=int, default=None)
     parser.add_argument("--generations", type=int, default=None)
     parser.add_argument(
@@ -1171,8 +1376,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--adaptive-mutation",
         action="store_true",
         help=(
-            "p_mut adaptativa do FbQGA: sobe quando o std do fitness cai "
-            "(teto 2 * --mutation-rate)."
+            "ablação: p_mut adaptativa do FbQGA, sobe quando o std do fitness "
+            "cai (teto 2 * --mutation-rate). Não faz parte do protocolo."
         ),
     )
     parser.add_argument(
@@ -1180,17 +1385,47 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=tuple(metric.value for metric in SelectionMetric),
         default=SelectionMetric.BEST.value,
         help=(
-            "critério de ranqueamento do híbrido: 'best' usa o melhor shot; "
-            "'mean'/'median' usam a distribuição dos shots."
+            "critério de ranqueamento do híbrido: 'best' (default do protocolo) "
+            "usa o melhor shot; 'mean'/'median' são ablações."
         ),
+    )
+    parser.add_argument(
+        "--p-a",
+        type=float,
+        default=None,
+        help=(
+            "probabilidade de reproduzir o bit do pai no baseline (default do "
+            "preset). Não se aplica ao ours, que não usa encoding RY."
+        ),
+    )
+    parser.add_argument(
+        "--crossover",
+        choices=("uniform", "one_point", "none", "none_random"),
+        default=None,
+        help=(
+            "crossover 1Q do ours: uniforme (default), 1 ponto por coluna, "
+            "sem crossover (elite) ou sem crossover (pai sorteado)."
+        ),
+    )
+    parser.add_argument(
+        "--mutation-min-changes",
+        type=int,
+        default=None,
+        help="mínimo de genes 1Q trocados por filho (default: 1).",
+    )
+    parser.add_argument(
+        "--evaluation-mode",
+        choices=("scalar", "vectorized"),
+        default=None,
+        help="avaliação do QUBO no ours: scalar (default) ou vectorized.",
     )
     parser.add_argument(
         "--bias-layer",
         choices=tuple(layer.value for layer in BiasLayer),
         default=BiasLayer.NONE.value,
         help=(
-            "camada 1Q fixa (H T^k H) baseada no pai: 'pre', 'post', 'both' "
-            "ou 'none'."
+            "ablação: camada 1Q fixa (H T^k H) baseada no pai — 'pre', 'post', "
+            "'both' ou 'none' (default do protocolo)."
         ),
     )
     parser.add_argument(
@@ -1200,20 +1435,36 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="p_mut do original (default do preset).",
     )
     parser.add_argument(
+        "--original-crossover-selection",
+        choices=("vertical", "horizontal", "mixed", "paper", "ea"),
+        default=None,
+        help=(
+            "crossover do original (default do preset); 'ea' é a ablação do E2 "
+            "que usa a floresta do EAQGA no genoma original."
+        ),
+    )
+    parser.add_argument(
+        "--original-forest-shape",
+        choices=("star", "path"),
+        default=None,
+        help="topologia da floresta do crossover EA do E2 (default: star).",
+    )
+    parser.add_argument(
         "--original-door-type",
         type=int,
-        choices=(-1, 0, 1, 2, 3),
+        choices=(-1, 0, 1, 2, 3, 4),
         default=None,
         help=(
             "conjunto de portas do original: -1 pure, 0 classical, "
-            "1 clifford, 2 hilbert (default do preset), 3 1Q-only."
+            "1 clifford, 2 hilbert (default do preset), 3 1Q-only, "
+            "4 hilbert sem portas de 3 qubits."
         ),
     )
     parser.add_argument(
         "--universe",
         choices=("sp500", "b3", "default"),
         default=None,
-        help="'sp500', 'b3' (draft) ou 'default' (30 large caps).",
+        help="'sp500' (protocolo), 'b3' (draft experimental) ou 'default' (30 large caps).",
     )
     parser.add_argument(
         "--as-of",
@@ -1346,6 +1597,30 @@ def main(argv: list[str] | None = None) -> int:
             protocol,
             original_door_type=args.original_door_type,
         )
+    if args.mutation_min_changes is not None:
+        if args.mutation_min_changes < 0:
+            raise SystemExit("--mutation-min-changes deve ser >= 0.")
+        protocol = replace(
+            protocol, ours_min_changes=args.mutation_min_changes
+        )
+    if args.crossover is not None:
+        protocol = replace(protocol, ours_crossover=args.crossover)
+    if args.evaluation_mode is not None:
+        protocol = replace(protocol, ours_evaluation=args.evaluation_mode)
+    if args.p_a is not None:
+        if not 0.0 < args.p_a < 1.0:
+            raise SystemExit("--p-a deve estar em (0, 1).")
+        protocol = replace(protocol, p_a=args.p_a)
+    if args.original_crossover_selection is not None:
+        protocol = replace(
+            protocol,
+            original_crossover_selection=args.original_crossover_selection,
+        )
+    if args.original_forest_shape is not None:
+        protocol = replace(
+            protocol,
+            original_forest_shape=ForestShape(args.original_forest_shape),
+        )
 
     if args.quick:
         # Perfil fixo: nada aqui depende de flags de experimento.
@@ -1368,6 +1643,10 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--task-timeout deve ser >= 0.")
     if args.task_retries < 1:
         raise SystemExit("--task-retries deve ser >= 1.")
+    if args.subset_failures < 0:
+        raise SystemExit("--subset-failures deve ser >= 0.")
+    if args.subset_budget < 0:
+        raise SystemExit("--subset-budget deve ser >= 0.")
     if args.original_runs < 1:
         raise SystemExit("--original-runs deve ser >= 1.")
     if args.as_of is not None and args.universe != "sp500":
@@ -1420,7 +1699,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  {stylePrint('• dados', C)}: {data.summary()}")
 
     position = {ticker: index for index, ticker in enumerate(data.tickers)}
-    universes: dict[int, list[tuple[int, ...]]] = {}
+    universes: dict[int, list[tuple[int, tuple[int, ...]]]] = {}
+    subset_rows: list[tuple[int, int, str]] = []
+    excluded_subsets = _parse_subset_exclusions(args.exclude_subsets)
+    subset_seed = args.seed if args.subset_seed is None else args.subset_seed
 
     for size in args.sizes:
         needed = size * args.subsets
@@ -1434,15 +1716,43 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
 
-        universes[size] = [
-            tuple(position[ticker] for ticker in tickers)
-            for tickers in disjoint_universes(
-                data.tickers,
-                size,
-                args.subsets,
-                random.Random(args.seed),
+        drawn = disjoint_universes(
+            data.tickers,
+            size,
+            args.subsets,
+            random.Random(subset_seed),
+        )
+
+        selected: list[tuple[int, tuple[int, ...]]] = []
+        for index, tickers in enumerate(drawn):
+            if index in excluded_subsets.get(None, ()) or index in excluded_subsets.get(size, ()):
+                continue
+            selected.append((index, tuple(position[ticker] for ticker in tickers)))
+            subset_rows.append((size, index, " ".join(tickers)))
+
+        if not selected:
+            print(
+                stylePrint(
+                    f"  S={size}: todos os subsets foram excluídos.",
+                    "#ff6b6b",
+                    bold=True,
+                )
             )
-        ]
+            return 2
+
+        universes[size] = selected
+
+        if len(selected) != args.subsets:
+            print(
+                f"  {stylePrint('• subsets', C)}: S={size} com "
+                f"{len(selected)}/{args.subsets} subsets"
+            )
+
+    if args.subset_seed is not None or args.exclude_subsets:
+        print(
+            f"  {stylePrint('• subsets', C)}: seed={subset_seed} · "
+            f"excluídos={args.exclude_subsets or 'nenhum'}"
+        )
 
     print(
         f"  {stylePrint('• memória', C)}: statevector em S="
@@ -1467,7 +1777,7 @@ def main(argv: list[str] | None = None) -> int:
     for size, subsets in universes.items():
         values = []
 
-        for indices in subsets:
+        for _, indices in subsets:
             instance = QUBOInstance.from_returns(
                 data.mu[list(indices)],
                 data.sigma[np.ix_(indices, indices)],
@@ -1513,10 +1823,18 @@ def main(argv: list[str] | None = None) -> int:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     output = args.output / f"runs-{stamp}.csv"
     history_output = args.output / f"history-{stamp}.csv"
+    subsets_output = args.output / f"subsets-{stamp}.csv"
+
+    subsets_output.parent.mkdir(parents=True, exist_ok=True)
+    with subsets_output.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("size", "subset", "tickers"))
+        writer.writerows(subset_rows)
 
     print(f"  {stylePrint('• tarefas', C)}: {len(tasks)} · jobs={args.jobs} · backend={args.backend}")
     print(f"  {stylePrint('• saída', C)}: {output}")
     print(f"  {stylePrint('• histórico', C)}: {history_output}")
+    print(f"  {stylePrint('• subsets', C)}: {subsets_output}")
 
     if args.jobs == 1:
         print(f"  {stylePrint('• workers', C)}: processo único (sem spawn)")
@@ -1536,7 +1854,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(
             f"  {stylePrint('• watchdog', C)}: timeout={args.task_timeout}s · "
-            f"tentativas={args.task_retries} · jobs={watchdog_jobs}"
+            f"tentativas={args.task_retries} · jobs={watchdog_jobs} · "
+            f"subset-failures={args.subset_failures} · "
+            f"subset-budget={args.subset_budget}s"
         )
         rows = _run_all_watchdog(
             tasks,
@@ -1545,9 +1865,16 @@ def main(argv: list[str] | None = None) -> int:
             jobs=watchdog_jobs,
             timeout=args.task_timeout,
             retries=args.task_retries,
+            subset_failures=args.subset_failures,
+            subset_budget=args.subset_budget,
             timings=timings,
         )
     else:
+        if args.subset_failures or args.subset_budget:
+            print(
+                f"  {stylePrint('• watchdog', C)}: --subset-failures e "
+                "--subset-budget exigem --task-timeout; ignorados."
+            )
         rows = _run_all(
             tasks,
             output,

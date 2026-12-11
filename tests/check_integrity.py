@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 import sys
 import traceback
 from collections.abc import Callable
@@ -32,6 +33,7 @@ from eaqga.config import (
     BiasLayer,
     EvaluationMode,
     ForestShape,
+    GateSet,
     HybridConfig,
     SelectionMetric,
 )
@@ -46,7 +48,16 @@ from eaqga.crossover import (
     orient_forest,
     pair_probability,
 )
+from eaqga.original_crossover import crossover_ea
 from eaqga.fitness import evaluate_counts
+from eaqga.individuo import (
+    Genome,
+    HybridIndividual,
+    OneQGate,
+    crossover_genomes,
+    mutate_genome,
+)
+from eaqga.population import make_children
 from eaqga.instance import QUBOInstance, synthetic_qubo
 from eaqga.utils.embellish import sepComment, stylePrint
 from eaqga.utils.formats import formatValue
@@ -499,6 +510,379 @@ def check_crossover_guards() -> None:
     )
 
 
+class _FakeOriginal:
+    """Pai mínimo com a interface que o crossover EA consome."""
+
+    def __init__(self, genome: np.ndarray, *, generation: int = 0, seed: int = 0, door_type: int = 2) -> None:
+        self.genoma = genome
+        self.geracao = generation
+        self.seed = seed
+        self.door_type = door_type
+        self.num_qubits, self.num_portas = genome.shape
+        self.num_variaveis = self.num_qubits
+        self.PORTAS1Q = ["X", "I", "Y", "Z", "S", "Sd", "H", "T", "Td"]
+        self.PORTAS2Q = ["CNOT", "SWAP"]
+        self.PORTAS3Q = [] if door_type != 2 else ["TOFF", "FREAD"]
+        self.sigma_es = 1.0
+
+    def pass_sigma_es(self, outro, first, second, rng=None) -> None:
+        return None
+
+
+def _k(qubits: int, columns: int) -> np.ndarray:
+    genome = np.empty((qubits, columns), dtype=object)
+    for qubit in range(qubits):
+        for column in range(columns):
+            genome[qubit, column] = ("K", None, None, None)
+    return genome
+
+
+def _assert_valid_genome(genome: np.ndarray) -> int:
+    """Valida colunas disjuntas e consistência das portas multi-qubit."""
+
+    qubits, columns = genome.shape
+    two_qubit = 0
+
+    for column in range(columns):
+        used: set[int] = set()
+        for qubit in range(qubits):
+            gene = genome[qubit, column]
+            op = gene[0]
+            if op == "K":
+                continue
+
+            if op == "CNOT":
+                participants = {gene[1], gene[3]}
+            elif gene[3] == qubit:
+                participants = {qubit}
+            else:
+                raise AssertionError(
+                    f"gene 1Q fora do próprio qubit: {gene} em q{qubit}."
+                )
+
+            if participants <= used:
+                continue
+
+            _check(
+                not (participants & used),
+                f"qubits repetidos na coluna {column}: {participants & used}.",
+            )
+            for participant in participants:
+                _check(
+                    genome[participant, column] == gene,
+                    f"porta inconsistente na coluna {column}: {gene} em q{participant}.",
+                )
+
+            used.update(participants)
+            if op == "CNOT":
+                two_qubit += 1
+
+    return two_qubit
+
+
+def check_original_crossover() -> str:
+    qubits, columns = 6, 7
+
+    first = _k(qubits, columns)
+    first[0, 0] = ("H", None, None, 0)
+    first[2, 0] = ("H", None, None, 2)
+    first[1, 1] = ("X", None, None, 1)
+    first[3, 2] = ("T", None, None, 3)
+    first[4, 2] = ("CNOT", 4, None, 5)
+    first[5, 2] = ("CNOT", 4, None, 5)
+
+    second = _k(qubits, columns)
+    second[1, 0] = ("H", None, None, 1)
+    second[3, 0] = ("H", None, None, 3)
+    second[0, 1] = ("X", None, None, 0)
+    second[2, 2] = ("T", None, None, 2)
+
+    parent1 = _FakeOriginal(first)
+    parent2 = _FakeOriginal(second)
+
+    coupling = np.ones((qubits, qubits))
+    created: list[object] = []
+
+    def spawn():
+        child = _FakeOriginal(_k(qubits, columns), generation=1)
+        created.append(child)
+        return child
+
+    child1, child2 = crossover_ea(
+        parent1,
+        parent2,
+        spawn=spawn,
+        first_bits="010101",
+        second_bits="101010",
+        coupling=coupling,
+        t=1,
+        t_max=10,
+        p_s=1.0,
+        num_portas=columns,
+        shape=ForestShape.STAR,
+    )
+
+    _check(len(created) == 2, "spawn deveria criar dois filhos.")
+
+    for child in (child1, child2):
+        _check(child.genoma.shape == (qubits, columns), "filho com shape errado.")
+        _check(
+            _assert_valid_genome(child.genoma) > 0,
+            "crossover EA não escreveu nenhum CNOT.",
+        )
+
+    # Coluna 0 é anterior à floresta: precisa ser herdada integralmente.
+    _check(
+        np.array_equal(child1.genoma[:, 0], parent1.genoma[:, 0]),
+        "filho 1 não herdou a coluna 0 do pai 1.",
+    )
+    _check(
+        np.array_equal(child2.genoma[:, 0], parent2.genoma[:, 0]),
+        "filho 2 não herdou a coluna 0 do pai 2.",
+    )
+
+    path1, path2 = crossover_ea(
+        parent1,
+        parent2,
+        spawn=spawn,
+        first_bits="010101",
+        second_bits="101010",
+        coupling=coupling,
+        t=1,
+        t_max=10,
+        p_s=1.0,
+        num_portas=columns,
+        shape=ForestShape.PATH,
+        max_degree=2,
+    )
+
+    for child in (path1, path2):
+        _assert_valid_genome(child.genoma)
+
+    return "STAR e PATH válidos"
+
+
+def check_original_crossover_guards() -> None:
+    qubits, columns = 4, 2
+    genome = _k(qubits, columns)
+    parent = _FakeOriginal(genome)
+
+    def spawn():
+        return _FakeOriginal(_k(qubits, columns))
+
+    common = dict(
+        spawn=spawn,
+        first_bits="0101",
+        second_bits="1010",
+        coupling=np.ones((qubits, qubits)),
+        t=1,
+        t_max=5,
+        p_s=0.6,
+        num_portas=columns,
+    )
+
+    _expect(
+        ValueError,
+        lambda: crossover_ea(
+            parent,
+            parent,
+            shape=ForestShape.STAR,
+            max_degree=2,
+            **common,
+        ),
+        "STAR com max_degree",
+    )
+    _expect(
+        ValueError,
+        lambda: crossover_ea(
+            parent,
+            parent,
+            shape=ForestShape.PATH,
+            max_degree=None,
+            **common,
+        ),
+        "PATH sem max_degree",
+    )
+
+    no_cnot = _FakeOriginal(genome, door_type=3)
+    no_cnot.PORTAS2Q = []
+    _expect(
+        ValueError,
+        lambda: crossover_ea(no_cnot, no_cnot, **common),
+        "door_type sem CNOT",
+    )
+
+    _expect(
+        ValueError,
+        lambda: crossover_ea(
+            parent,
+            parent,
+            spawn=spawn,
+            first_bits="01",
+            second_bits="1010",
+            coupling=np.ones((qubits, qubits)),
+            t=1,
+            t_max=5,
+            p_s=0.6,
+            num_portas=columns,
+        ),
+        "bitstring curto",
+    )
+
+
+def check_ours_crossover() -> str:
+    first = Genome(
+        (
+            (OneQGate.H, OneQGate.I, OneQGate.X),
+            (OneQGate.T, OneQGate.Z, OneQGate.I),
+        )
+    )
+    second = Genome(
+        (
+            (OneQGate.X, OneQGate.H, OneQGate.I),
+            (OneQGate.I, OneQGate.T, OneQGate.H),
+        )
+    )
+
+    child = crossover_genomes(
+        first, second, random.Random(3), kind="one_point"
+    )
+    _check(child.num_columns == 2, "filho com número de colunas errado.")
+    valid = child.gates in (
+        (first.gates[0], second.gates[1]),
+        (second.gates[0], first.gates[1]),
+    )
+    _check(valid, f"corte não é de 1 ponto: {child.gates}")
+
+    single = Genome(((OneQGate.H, OneQGate.X),))
+    copied = crossover_genomes(single, single, random.Random(0), kind="one_point")
+    _check(copied.gates == single.gates, "genoma de 1 coluna deveria ser copiado.")
+
+    untouched = mutate_genome(
+        first, 0.0, GateSet.HILBERT_1Q, random.Random(0), min_changes=0
+    )
+    _check(untouched.gates == first.gates, "mutação 0 deveria ser identidade.")
+
+    cloned = crossover_genomes(first, second, random.Random(0), kind="none")
+    _check(cloned.gates == first.gates, "kind='none' deveria copiar o elite.")
+
+    drawn = {
+        crossover_genomes(first, second, random.Random(seed), kind="none_random").gates
+        for seed in range(40)
+    }
+    _check(
+        drawn == {first.gates, second.gates},
+        "kind='none_random' deveria sortear entre os dois pais.",
+    )
+
+    _expect(
+        ValueError,
+        lambda: crossover_genomes(
+            first, second, random.Random(0), kind="two_point"
+        ),
+        "kind inválido",
+    )
+    return "1 ponto por coluna; sem crossover (elite/sorteado); mutação 0 é identidade"
+
+
+def _child_parents(config: HybridConfig) -> tuple[Genome, ...]:
+    instance = QUBOInstance.from_qubo(np.eye(3), name="crossover")
+    first_genome = Genome(
+        (
+            (OneQGate.H, OneQGate.T, OneQGate.S),
+            (OneQGate.X, OneQGate.Y, OneQGate.Z),
+            (OneQGate.I, OneQGate.SDG, OneQGate.TDG),
+        )
+    )
+    second_genome = Genome(
+        (
+            (OneQGate.X, OneQGate.Y, OneQGate.Z),
+            (OneQGate.H, OneQGate.T, OneQGate.S),
+            (OneQGate.TDG, OneQGate.I, OneQGate.SDG),
+        )
+    )
+
+    def individual(genome: Genome, bitstring: str) -> HybridIndividual:
+        evaluation = evaluate_counts({bitstring: 10}, instance)
+        return HybridIndividual(
+            genome=genome,
+            bits=evaluation.best_bitstring,
+            fitness=evaluation.best_fitness,
+            evaluation=evaluation,
+            selection_score=evaluation.best_fitness,
+        )
+
+    first = individual(first_genome, "000")
+    second = individual(second_genome, "111")
+    return make_children(
+        first, second, config, random.Random(11), mutation_rate=0.0
+    )
+
+
+def check_children_operators() -> str:
+    base = dict(
+        population_size=8,
+        num_columns=3,
+        gate_set=GateSet.HILBERT_1Q,
+        mutation_rate=0.0,
+        mutation_min_changes=0,
+    )
+    uniform = _child_parents(HybridConfig(**base, crossover_kind="uniform"))
+    cut = _child_parents(HybridConfig(**base, crossover_kind="one_point"))
+
+    _check(
+        all(len(child.gates) == 3 for child in cut),
+        "filho de 1 ponto perdeu colunas.",
+    )
+    _check(
+        all(len(child.gates[0]) == 3 for child in cut),
+        "filho de 1 ponto perdeu qubits.",
+    )
+
+    first = Genome(
+        (
+            (OneQGate.H, OneQGate.T, OneQGate.S),
+            (OneQGate.X, OneQGate.Y, OneQGate.Z),
+            (OneQGate.I, OneQGate.SDG, OneQGate.TDG),
+        )
+    )
+    second = Genome(
+        (
+            (OneQGate.X, OneQGate.Y, OneQGate.Z),
+            (OneQGate.H, OneQGate.T, OneQGate.S),
+            (OneQGate.TDG, OneQGate.I, OneQGate.SDG),
+        )
+    )
+
+    def is_one_point(child: Genome) -> bool:
+        for cut_at in range(1, 3):
+            straight = (
+                child.gates[:cut_at] == first.gates[:cut_at]
+                and child.gates[cut_at:] == second.gates[cut_at:]
+            )
+            swapped = (
+                child.gates[:cut_at] == second.gates[:cut_at]
+                and child.gates[cut_at:] == first.gates[cut_at:]
+            )
+            if straight or swapped:
+                return True
+        return False
+
+    _check(
+        all(is_one_point(child) for child in cut),
+        "make_children não aplicou o corte de 1 ponto do config.",
+    )
+    _check(
+        not all(is_one_point(child) for child in uniform),
+        "make_children ignorou crossover_kind='uniform' (saiu 1 ponto).",
+    )
+    _check(
+        any(child.gates != first.gates for child in cut),
+        "nenhum filho sofreu crossover.",
+    )
+    return "make_children respeita crossover_kind e mutation_min_changes"
+
+
 CHECKS: list[tuple[str, Check]] = [
     ("config.defaults", check_config_defaults),
     ("config.guards", check_config_guards),
@@ -514,6 +898,10 @@ CHECKS: list[tuple[str, Check]] = [
     ("crossover.probability", check_crossover_probability),
     ("crossover.forest", check_crossover_forest),
     ("crossover.guards", check_crossover_guards),
+    ("original.crossover", check_original_crossover),
+    ("original.crossover.guards", check_original_crossover_guards),
+    ("ours.crossover", check_ours_crossover),
+    ("ours.children", check_children_operators),
     ("baseline.circuit", check_baseline_circuit),
 ]
 

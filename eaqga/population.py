@@ -12,8 +12,10 @@ O que **não** mora aqui: avaliação (Qiskit), floresta (depende do `coupling` 
 
 Regra de herança (Leitura A): o genoma é herdado, a floresta é reconstruída. O
 filho nasce de ``crossover_genomes(pai_bom, pai_ruim)`` seguido de
-``mutate_genome(..., min_changes=1)``. O ``min_changes=1`` garante que nenhum
-filho é cópia intacta de um pai — o EAQGA original também não copia pais.
+``mutate_genome(...)``; o operador e o mínimo de trocas vêm de
+``config.crossover_kind`` e ``config.mutation_min_changes``. O default
+(``min_changes=1``) garante que nenhum filho é cópia intacta de um pai — o
+EAQGA original também não copia pais.
 """
 
 from __future__ import annotations
@@ -194,13 +196,19 @@ def make_children(
     rate = config.mutation_rate if mutation_rate is None else mutation_rate
 
     for _ in range(config.population_size):
-        mixed = crossover_genomes(first.genome, second.genome, rng, mix=_MIX)
+        mixed = crossover_genomes(
+            first.genome,
+            second.genome,
+            rng,
+            mix=_MIX,
+            kind=config.crossover_kind,
+        )
         mutated = mutate_genome(
             mixed,
             rate,
             config.gate_set,
             rng,
-            min_changes=1,
+            min_changes=config.mutation_min_changes,
         )
         children.append(mutated)
 

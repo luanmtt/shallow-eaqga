@@ -175,6 +175,14 @@ def _require_forest_shape(
 # Configurações
 
 
+CROSSOVER_KINDS: tuple[str, ...] = (
+    "uniform",
+    "one_point",
+    "none",
+    "none_random",
+)
+
+
 @dataclass(frozen=True, slots=True)
 class HybridConfig:
     """Configuração do nosso indivíduo dentro do laço do EAQGA.
@@ -198,6 +206,8 @@ class HybridConfig:
     forest_shape: ForestShape = ForestShape.PATH
     max_degree: int | None = 2
     mutation_rate: float = 0.05
+    mutation_min_changes: int = 1
+    crossover_kind: str = "uniform"
     adaptive_mutation: bool = False
     selection_metric: SelectionMetric = SelectionMetric.BEST
     bias_layer: BiasLayer = BiasLayer.NONE
@@ -230,6 +240,12 @@ class HybridConfig:
         _require_bool("initial_h", self.initial_h)
         _require_bool("fixed_h", self.fixed_h)
         _require_probability("mutation_rate", self.mutation_rate)
+        _require_int("mutation_min_changes", self.mutation_min_changes, minimum=0)
+        if self.crossover_kind not in CROSSOVER_KINDS:
+            raise ValueError(
+                f"crossover_kind deve ser um de {CROSSOVER_KINDS}, "
+                f"recebeu {self.crossover_kind!r}."
+            )
         _require_bool("adaptive_mutation", self.adaptive_mutation)
         _require_enum("selection_metric", self.selection_metric, SelectionMetric)
         _require_enum("bias_layer", self.bias_layer, BiasLayer)
