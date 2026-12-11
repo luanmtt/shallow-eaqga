@@ -301,7 +301,7 @@ como próximo passo. O importante é não misturar as perguntas.
 - `outputs/plan/E1/`, `E2/`, `E3/`, `E4/` com runs/history/summary;
 - tabela final E1 × E2 × E3 × baseline/ours;
 - gráfico de fitness e tabela de portas;
-- nota curta em `docs/PLANO.md` ou `docs/leftovers.md` com a conclusão;
+- nota curta em `docs/history/PLANO.md` ou `docs/leftovers.md` com a conclusão;
 - nenhum experimento sem seed/subsets registrados.
 
 ---

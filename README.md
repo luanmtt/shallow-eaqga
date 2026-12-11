@@ -107,8 +107,8 @@ ablação/análise e não devem ser lidas como recomendação:
 
 ## Nomenclatura dos experimentos
 
-- **E1–E4** (em `docs/PLANO.md` e `thesis/`): original, crossover EA, bias e
-  transpilação.
+- **E1–E4** (em `docs/history/PLANO.md` e `thesis/`): original, crossover EA,
+  bias e transpilação.
 - **H1–H6** (em `docs/Improvements.md`): experimentos do híbrido.
 
 Os dois vocabulários são intencionais. Não use `E*` para experimentos do híbrido
@@ -121,5 +121,5 @@ nem `H*` para os do original/transpilação.
 - `docs/leftovers.md` — decisões, alternativas e pontos em aberto.
 - `docs/Improvements.md` — diagnóstico do híbrido e experimentos H1–H6.
 - `docs/ABLATIONS.md` — catálogo das ablações rodadas e como reproduzir.
-- `docs/PLANO.md` — plano E1–E4 executado; registro histórico.
-- `docs/00`, `02`, `03` — documentos históricos, anteriores ao vendor.
+- `docs/history/PLANO.md` — plano E1–E4 executado; registro histórico.
+- `docs/history/00`, `02`, `03` — documentos históricos, anteriores ao vendor.

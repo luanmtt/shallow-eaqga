@@ -1,16 +1,16 @@
 # 02 — Plano de adaptação: nosso indivíduo dentro do EAQGA
 
 > **Status:** documento histórico. O desenho `S = 8n` / 8 qubits por variável
-> contínua foi substituído por `S = n` (1 qubit por ativo). Ver `leftovers.md`
-> §10. As opções B/C e o mapeamento `S = 8n` ficam como alternativas
-> descartadas, não como arquitetura vigente.
+> contínua foi substituído por `S = n` (1 qubit por ativo). Ver
+> `../leftovers.md` §10. As opções B/C e o mapeamento `S = 8n` ficam como
+> alternativas descartadas, não como arquitetura vigente.
 
 Objetivo original: usar a **heurística de entrelaçamento do EAQGA** (crossover
 consciente de correlação) sobre o **nosso indivíduo** (genoma de portas), com
 comparação contra o baseline original.
 
 > **Atualização (arquitetura fechada):** as decisões mais recentes estão em
-> [`leftovers.md`](leftovers.md), §10. Em resumo: `S = n`, portfólio QUBO,
+> [`leftovers.md`](../leftovers.md), §10. Em resumo: `S = n`, portfólio QUBO,
 > **Leitura A** (floresta reconstruída, genoma 1Q herdado), 1Q Hilbert +
 > floresta de CNOTs, top-2 por geração, `k = 50`, melhor shot por elite. As
 > opções B/C e o mapeamento `S = 8n` deste documento ficam como alternativas

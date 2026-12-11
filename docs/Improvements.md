@@ -7,7 +7,7 @@
 > EAQGA.
 >
 > **Nomenclatura:** H1–H6 são experimentos do híbrido. E1–E4 ficam reservados
-> ao `docs/PLANO.md` e ao `thesis/` (original, crossover EA, bias e
+> ao `docs/history/PLANO.md` e ao `thesis/` (original, crossover EA, bias e
 > transpilação).
 
 ---

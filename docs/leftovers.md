@@ -4,7 +4,8 @@ Este documento reúne o que **não** foi fechado na discussão de arquitetura:
 alternativas, dúvidas em espera e pontos que podem virar ablation ou artigo
 separado. Não é implementação; é memória de decisão.
 
-Ordem de leitura sugerida: `01` (baseline), `02` (plano), `03` (diff), este.
+Ordem de leitura sugerida: `01` (baseline), `history/02` (plano),
+`history/03` (diff), este.
 
 **Legenda:** `[x]` decidido ou concluído; `[ ]` aberto.
 
